@@ -54,7 +54,8 @@ func selectProject(path string, c config.Config) error {
 			}
 
 			// Numeric IDs keep names and paths separate from selection parsing.
-			fmt.Fprintf(&input, "%d\t%s %s %s  %s%c", i, star, active, display(p.Name), display(p.Path), 0)
+			// Tabs put the name in its own field so search can skip markers and paths.
+			fmt.Fprintf(&input, "%d\t%s %s\t%s\t %s%c", i, star, active, display(p.Name), display(p.Path), 0)
 		}
 
 		cmd := exec.Command(
@@ -63,6 +64,10 @@ func selectProject(path string, c config.Config) error {
 			"--print0",
 			"--delimiter=\t",
 			"--with-nth=2..",
+			// --nth counts fields of the --with-nth output, so 2 is the project name.
+			"--nth=2",
+			// Render field tabs as single spaces to keep the original layout.
+			"--tabstop=1",
 			"--layout=reverse",
 			"--height=80%",
 			"--prompt=Project> ",

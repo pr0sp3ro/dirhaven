@@ -95,13 +95,13 @@ Run `dirhaven` without arguments to open the fzf picker.
 
 | Key | Action |
 | --- | --- |
-| Type | Search project names and paths |
+| Type | Search project names |
 | Up / Down or Ctrl-N / Ctrl-P | Select a project |
 | Enter | Open the selected project |
 | Ctrl-F | Toggle its favorite status and refresh the list |
 | Esc / Ctrl-C | Cancel without opening a session |
 
-Favorites appear first. `*` marks a favorite and `+` marks an existing tmux session. Paths are displayed to distinguish projects with the same name. The search query is retained after toggling a favorite.
+Favorites appear first. `*` marks a favorite and `+` marks an existing tmux session. Paths are displayed to distinguish projects with the same name, but the search does not match them. The search query is retained after toggling a favorite.
 
 Dirhaven supplies its own fzf options and ignores `FZF_DEFAULT_OPTS` and `FZF_DEFAULT_OPTS_FILE` to keep selection and keyboard bindings consistent.
 
