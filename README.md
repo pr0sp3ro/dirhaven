@@ -1,291 +1,179 @@
 # Dirhaven
 
-Open projects in tmux with a searchable project picker, favorites, and per-project startup windows.
+Jump between projects in tmux. Pick a project from a fuzzy list and Dirhaven opens its tmux session with the windows, panes and commands you configured, or switches to the session if it is already running.
 
-Dirhaven discovers projects from directories you choose. Projects can also be registered individually, with their own window names, working directories, and commands. Existing tmux sessions are reused, so opening a project again preserves your work.
+![Dirhaven project picker](docs/picker.png)
 
-## Requirements
-
-- Go 1.22 or newer to build Dirhaven.
-- `tmux` on `PATH`.
-- `fzf` on `PATH` for the interactive picker.
-- A Unix environment with a POSIX shell and `sleep`.
+- **Fuzzy picker** built on fzf, with favorites on top and running sessions marked.
+- **Project discovery** from directories such as `~/src`, plus individually registered projects anywhere on disk.
+- **Startup layouts** per project: named windows, split panes, working directories and startup commands.
+- **Persistent sessions**: reopening a project switches to its existing session instead of starting over.
 
 ## Installation
 
-```sh
-go build -o dirhaven ./cmd/dirhaven
-mkdir -p ~/.local/bin
-install -m 755 dirhaven ~/.local/bin/dirhaven
-```
-
-Make sure `~/.local/bin` is on your `PATH`.
-
-Optionally, use the Bash installer from the repository directory:
-
-```sh
-./scripts/install
-```
-
-It builds and installs Dirhaven in `~/.local/bin` and creates an empty configuration at `$XDG_CONFIG_HOME/dirhaven/config.toml`, or `~/.config/dirhaven/config.toml` by default. Missing configuration directories are created automatically. Existing configuration is preserved when the installer is run again.
-
-Alternatively, install directly with Go:
+Requires Go 1.22+, `tmux` and `fzf`.
 
 ```sh
 go install github.com/pr0sp3ro/dirhaven/cmd/dirhaven@latest
 ```
 
-Go installs the executable in `$GOBIN`, or `$(go env GOPATH)/bin` when `GOBIN` is unset. That directory must be on your `PATH`.
+Or from a clone, with `./scripts/install`, which builds the binary into `~/.local/bin` and creates an empty configuration file.
 
 ## Quick start
 
-Add a directory containing projects:
-
 ```sh
-dirhaven source add ~/src
-dirhaven
+dirhaven source add ~/src          # every subdirectory of ~/src becomes a project
+dirhaven                           # open the picker
+dirhaven open blog                 # open a project by name
+dirhaven open .                    # open the current directory as a project
 ```
 
-Every immediate subdirectory is a project, including directories without Git repositories. A `.git` directory is skipped. Discovery is not recursive. Symlinks to directories are followed and duplicate paths appear once.
-
-Register an individual project and mark it as a favorite:
-
-```sh
-dirhaven project add dirhaven ~/src/dirhaven
-dirhaven favorite add dirhaven
-dirhaven open dirhaven
-```
-
-Open any directory directly, including one outside your configured sources:
-
-```sh
-dirhaven open .
-dirhaven open ~/bin
-```
-
-### Shell alias
-
-Add this to your shell configuration (`~/.zshrc` or `~/.bashrc`) to use `dh` as a shorter command:
-
-```sh
-alias dh='dirhaven'
-```
-
-Open a new shell or reload your shell configuration, then run `dh` or `dh open .`.
-
-### Zsh shortcut
-
-Add this to `~/.zshrc` to open the project picker with `Ctrl-G`:
-
-```zsh
-dirhaven-picker() {
-    dirhaven
-    zle reset-prompt
-}
-
-zle -N dirhaven-picker
-bindkey '^G' dirhaven-picker
-```
-
-Open a new shell or run `source ~/.zshrc` to activate the shortcut. Replace `^G` with your preferred key binding. Dirhaven must be on your `PATH`.
-
-## Project picker
-
-Run `dirhaven` without arguments to open the fzf picker.
+In the picker:
 
 | Key | Action |
 | --- | --- |
-| Type | Search project names |
-| Up / Down or Ctrl-N / Ctrl-P | Select a project |
+| Type | Filter by project name |
 | Enter | Open the selected project |
-| Ctrl-F | Toggle its favorite status and refresh the list |
-| Esc / Ctrl-C | Cancel without opening a session |
+| Ctrl-F | Toggle favorite |
+| Esc | Cancel |
 
-Favorites appear first. `*` marks a favorite and `+` marks an existing tmux session. Paths are displayed to distinguish projects with the same name, but the search does not match them. The search query is retained after toggling a favorite.
+`*` marks a favorite and `+` a project with a running tmux session. Inside tmux, Dirhaven switches the current client. Outside tmux, it attaches.
 
-Dirhaven supplies its own fzf options and ignores `FZF_DEFAULT_OPTS` and `FZF_DEFAULT_OPTS_FILE` to keep selection and keyboard bindings consistent.
+## Examples
 
-## Configuration
+The configuration lives in `~/.config/dirhaven/config.toml` (or `$XDG_CONFIG_HOME/dirhaven/config.toml`). Projects found in sources open a single shell window. Add a `[projects.<name>]` section to give a project its own layout.
 
-The configuration file is `$XDG_CONFIG_HOME/dirhaven/config.toml`, or `~/.config/dirhaven/config.toml` by default. Use an absolute path for `XDG_CONFIG_HOME`.
-
-Reading a missing configuration does not create a file. The optional `./scripts/install` script or the first configuration-changing command creates it. With no projects available, Dirhaven prints instructions for adding a source or project.
+A web app with an editor, a dev server next to a test watcher, and a shell:
 
 ```toml
 [[sources]]
 path = "~/src"
 
-[[sources]]
-path = "/srv/http"
-
-[projects.example]
-path = "~/src/example-app"
+[projects.shop]
+path = "~/src/shop-frontend"
 favorite = true
 windows = [
     { name = "editor", command = "nvim" },
-    { name = "terminal" },
-    { name = "logs", command = "tail -f storage/logs/laravel.log" },
-    { name = "terminal", command = "git status; exec zsh -i" },
-]
-
-[projects.dirhaven]
-path = "~/src/dirhaven"
-favorite = true
-windows = [
-    { name = "editor", command = "nvim" },
-    { name = "terminal" },
-    { name = "config", directory = "~/.config", command = "nvim" },
+    { name = "dev", layout = "even-horizontal", panes = [
+        { command = "npm run dev" },
+        { command = "npm test -- --watch" },
+    ] },
+    { name = "shell" },
 ]
 ```
 
-Each `[projects.<name>]` section configures one project. Project identifiers accept ASCII letters, numbers, underscores, and hyphens. The identifier is used by commands such as `dirhaven open example`.
-
-| Setting | Meaning |
-| --- | --- |
-| `path` | Required project directory |
-| `favorite` | Whether the project appears first, default `false` |
-| `windows` | Ordered list of startup windows, default one terminal window |
-| Window `name` | Required window name |
-| Window `command` | Optional startup command |
-| Window `directory` | Optional working directory, default the project directory |
-| Window `panes` | Optional ordered list of panes, default one pane running the window `command` |
-| Window `layout` | Optional tmux layout for the panes, default `tiled` |
-| Pane `command` | Optional startup command |
-| Pane `directory` | Optional working directory, default the window directory |
-
-The number of windows comes from the list. An empty or omitted list opens one terminal window. Relative window directories are resolved against the project directory. All directories must exist when a new session is created. The example above opens the `config` window in `~/.config`, which must exist.
-
-### Panes
-
-Split a window into panes with a `panes` list:
+A monorepo where each window starts in a different subdirectory:
 
 ```toml
-[projects.webapp]
-path = "~/src/webapp"
+[projects.portal]
+path = "~/work/customer-portal"
 windows = [
-    { name = "editor", command = "nvim" },
-    { name = "dev", directory = "frontend", layout = "main-vertical", panes = [
+    { name = "api", directory = "backend", command = "go run ./cmd/server" },
+    { name = "web", directory = "frontend", command = "npm run dev" },
+    { name = "db", command = "docker compose up postgres" },
+    { name = "git", command = "git status; exec $SHELL" },
+]
+```
+
+Dotfiles kept outside your source directories, with a side-by-side editor and shell:
+
+```toml
+[projects.dotfiles]
+path = "~/.dotfiles"
+favorite = true
+windows = [
+    { name = "edit", layout = "main-vertical", panes = [
         { command = "nvim" },
-        { command = "npm run dev" },
-        { directory = "src" },
+        { directory = "~/.config" },
     ] },
 ]
 ```
 
-The list contains every pane of the window in order, and the first pane is the main pane in `main-*` layouts. A pane without `command` opens a terminal. Relative pane directories are resolved against the window directory. A window with `panes` cannot also set `command`.
-
-`layout` accepts the tmux layouts `even-horizontal`, `even-vertical`, `main-horizontal`, `main-vertical`, and `tiled`. With tmux 3.5 or newer, `main-horizontal-mirrored` and `main-vertical-mirrored` are also available. Setting `layout` requires tmux 3.3 or newer. Main pane size follows the tmux options `main-pane-width` and `main-pane-height`.
-
-New sessions start at tmux's `default-size` before a client is attached, so Dirhaven applies the layout once more the first time the window size changes, usually when the window is first shown. If the window already has its final size, this happens on a later resize instead, and pane sizes changed manually before it are reset once.
-
-Paths support `~` and `~/...`. Use absolute project and source paths in manually edited configuration. CLI commands save canonical absolute paths. Relative project or source paths in a manually edited file resolve against the directory from which Dirhaven is invoked. Environment variables in path fields are not expanded.
-
-Window names accept only ASCII letters, digits, spaces, underscores, hyphens, and periods. Source, project, window, and pane directory paths additionally allow `/` and `~`. Resolved symlink targets must follow the same path rules. Other characters, including semicolons, quotes, brackets, and control characters, are rejected. Discovered projects with unsupported paths are skipped. These restrictions do not apply to the shell syntax in `command`, so commands such as `git status; exec zsh -i` remain supported.
-
-Projects discovered from sources use their directory names and open one terminal window unless the same canonical path has an explicit project configuration. Explicit settings take precedence for that path. Multiple configured project identifiers pointing to the same canonical directory are rejected when configuration is loaded, saved, or validated after editing.
-
-Unavailable sources and projects are skipped with warnings in the picker and project listing. Opening an unavailable project fails with an error.
-
-### Session behavior
-
-Dirhaven names each session using the sanitized directory basename and the first 16 hexadecimal characters of its full-path SHA-256 hash. Paths are made absolute and symlinks are resolved first. Projects with identical directory names in different locations therefore get different sessions.
-
-When a session already exists, Dirhaven attaches to it outside tmux or switches the current client inside tmux. It does not recreate windows or rerun commands. Configuration changes apply when the session is next created.
-
-For new sessions, windows are created in configuration order and the first window is selected. Commands run as tmux startup commands, with shell syntax available for pipelines and redirection. Windows without a command use tmux's `default-command`, or its `default-shell` as a login shell when no default command is set.
-
-Windows and panes remain visible after their command or shell exits, preserving output and the exit status. Close them using tmux's normal controls, or restart their process using `respawn-pane -k` from the tmux command prompt. In a window with several panes, `respawn-window -k` closes all panes except one.
-
-All working directories are checked before creation. If window setup fails, Dirhaven attempts to remove only the session created by that invocation. Commands that started before a later failure may already have had effects outside tmux.
-
-### Editing settings
+The same can be done from the command line:
 
 ```sh
-dirhaven config get
-dirhaven config get projects.example.path
-dirhaven config set projects.example.favorite true
-dirhaven config set projects.example.windows.0.command 'nvim .'
-dirhaven config set sources.0.path /srv/http
+dirhaven project add dotfiles ~/.dotfiles
+dirhaven favorite add dotfiles
+dirhaven config set projects.dotfiles.windows '[{ name = "edit", command = "nvim" }, { name = "shell" }]'
 ```
 
-Window indexes and source indexes are zero-based. String values are passed as ordinary shell arguments, without TOML quotes. Boolean values use `true` or `false`.
+## Shell integration
 
-Replace the complete window list using a TOML array:
+A short alias and a zsh key binding that opens the picker with `Ctrl-G`:
+
+```zsh
+alias dh='dirhaven'
+
+dirhaven-picker() { dirhaven; zle reset-prompt }
+zle -N dirhaven-picker
+bindkey '^G' dirhaven-picker
+```
+
+## Configuration reference
+
+| Setting | Meaning |
+| --- | --- |
+| `sources[].path` | Directory whose immediate subdirectories are projects |
+| `projects.<name>.path` | Project directory, required |
+| `projects.<name>.favorite` | Show the project at the top, default `false` |
+| `projects.<name>.windows` | Ordered startup windows, default one shell window |
+| window `name` | Window name, required |
+| window `command` | Startup command, default a shell |
+| window `directory` | Working directory, relative to the project |
+| window `panes` | Ordered panes, replaces `command` |
+| window `layout` | tmux layout for the panes, default `tiled` |
+| pane `command` | Startup command, default a shell |
+| pane `directory` | Working directory, relative to the window |
+
+- **Names.** Project identifiers use ASCII letters, digits, `_` and `-`. Window names may also contain spaces and periods.
+- **Paths.** `~` is expanded, environment variables are not. Paths may only contain the characters allowed in window names plus `/` and `~`, and all directories must exist when the session is created.
+- **Commands.** Commands run through the shell, so pipes, `;` and redirection work. A window or pane stays open after its command exits, so its output remains visible.
+- **Layouts.** `even-horizontal`, `even-vertical`, `main-horizontal`, `main-vertical` or `tiled`. Setting `layout` needs tmux 3.3+, and the `*-mirrored` variants need tmux 3.5+. In `main-*` layouts the first pane is the main one.
+- **Discovery.** Sources are scanned one level deep. Symlinks are followed and `.git` is skipped. An explicit project with the same path overrides the discovered one.
+
+### Editing
 
 ```sh
-dirhaven config set projects.example.windows '[{ name = "editor", command = "nvim" }, { name = "terminal" }]'
+dirhaven config edit                                   # open the file in $VISUAL or $EDITOR
+dirhaven project edit shop                             # same, after printing the project's section
+dirhaven config get projects.shop
+dirhaven config set projects.shop.windows.0.command 'nvim .'
+dirhaven config set projects.shop.windows.1.layout main-vertical
 ```
 
-Replace the panes of a window the same way:
+Indexes are zero-based. Every change is validated before it is saved, and invalid files are never overwritten. Commands that write the file may reformat it and drop comments, so edit it by hand if you keep comments.
 
-```sh
-dirhaven config set projects.example.windows.1.panes '[{ command = "nvim" }, { command = "npm run dev" }]'
-dirhaven config set projects.example.windows.1.layout main-vertical
-```
+## Sessions
 
-`config set` updates configured projects or existing source entries. Add a project with `project add` before setting its fields. Supported keys are `sources.<index>.path`, `projects.<name>.path`, `projects.<name>.favorite`, `projects.<name>.windows`, and `projects.<name>.windows.<index>.name|command|directory|layout|panes`.
+Each project gets one session, named after the directory plus a short hash of its path, so projects with the same name in different places do not collide. Windows are created only when the session is first started. Reopening a project never reruns commands, and configuration changes take effect the next time the session is created.
 
-Open the configuration in your editor:
-
-```sh
-dirhaven config edit
-dirhaven project edit example
-```
-
-`project edit` checks that the project is configured and prints the relevant section before opening the complete file. The editor is selected from `$VISUAL`, then `$EDITOR`, then `vi`. Editor commands may include arguments. Configuration is validated after the editor exits. Invalid edits remain available for manual correction.
-
-Configuration-changing CLI commands validate the current file before writing. Writes use an atomic replacement and may reformat TOML and remove comments. Unknown fields and invalid configuration cause an error without overwriting the file. Use `dirhaven config edit` to open and repair invalid configuration. This command validates the file after the editor exits.
-
-Dirhaven serializes configuration changes using lock files in `$XDG_STATE_HOME/dirhaven/locks`, defaulting to `~/.local/state/dirhaven/locks`. `XDG_STATE_HOME` must be an absolute path. Each lock filename is a SHA-256 hash of the canonical configuration path, so symlinks to the same file share a lock. Reading configuration does not require write access to its directory, but the state directory must be writable. Parallel commands wait for the current update to finish before reading and changing settings. Read-only commands and the picker use shared locks while loading configuration, so they also wait until an editor launched by Dirhaven exits. `Ctrl-F` locks only while updating a favorite. `config edit` and `project edit` hold the lock until the editor exits. The lock file remains on disk, but the lock is released automatically when the process exits. Editors launched directly outside Dirhaven do not participate in locking. When upgrading from a version that stores `config.toml.lock` beside the configuration, close its running configuration commands and editors before using the new version, because the lock locations differ.
-
-## Command reference
+## Commands
 
 ```text
-dirhaven
-dirhaven open <name|path>
-dirhaven list
+dirhaven                          open the picker
+dirhaven open <name|path>         open a project
+dirhaven list                     list projects, favorites first
 
-dirhaven source add <path>
-dirhaven source remove <path>
-
+dirhaven source add|remove <path>
 dirhaven project add <name> <path>
-dirhaven project show <name>
-dirhaven project edit <name>
-
-dirhaven favorite add <name|path>
-dirhaven favorite remove <name|path>
+dirhaven project show|edit <name>
+dirhaven favorite add|remove <name|path>
 
 dirhaven config get [key]
 dirhaven config set <key> <value>
 dirhaven config edit
 
-dirhaven -h
-dirhaven --help
-dirhaven --version
+dirhaven --help | --version
 ```
 
-`list` prints project names and paths, with favorites first. `project show` prints the saved configuration for one project.
+Removing a source keeps its tmux sessions and any explicitly configured projects. Favoriting a discovered project saves it to the configuration under its directory name.
 
-Adding a discovered project to favorites registers its path in the configuration. Characters outside ASCII letters, numbers, underscores, and hyphens are replaced with underscores in its saved identifier. For example, `example.app` is saved as `example_app`. Removing its favorite status keeps that project configuration and its window settings. If its saved identifier is already used for another path, register it with `project add <unique-name> <path>` first. An ambiguous name passed to `open` or `favorite` produces an error listing the matching paths. Use an absolute path to select one.
-
-Remove a source without removing its projects or tmux sessions:
-
-```sh
-dirhaven source remove ~/src
-```
-
-Explicit project configurations remain available after a source is removed. To remove an explicit project, delete its section from the configuration.
-
-## Checks
-
-Run the automated tests locally:
+## Development
 
 ```sh
 go test ./...
 ```
 
-To check interactive behavior, open a project outside tmux and then from a tmux client. Confirm window and pane order, layouts, working directories, startup commands, and the selected first window. Reopen the project to confirm existing windows remain unchanged. In the picker, toggle a favorite, check that it persists, and cancel with Esc to confirm no session is opened.
-
 ## License
 
-Dirhaven is available under the [MIT License](LICENSE).
+[MIT](LICENSE)
